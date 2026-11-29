@@ -314,6 +314,8 @@ jobs:
         run: |
           createdb lavlah_email_concurrency_test
           trap 'dropdb --if-exists --force lavlah_email_concurrency_test; rm -f /tmp/lavlah-email-schema.sql' EXIT
-          pg_dump --schema-only --schema=lavlah_email postgres > /tmp/lavlah-email-schema.sql
+          service=$(bash tests/ci_postgres_container.sh)
+          [[ "$service" =~ ^[a-f0-9]+$ ]]
+          docker exec -e PGPASSWORD="$PGPASSWORD" "$service" pg_dump -h 127.0.0.1 -U postgres --schema-only --schema=lavlah_email postgres > /tmp/lavlah-email-schema.sql
           psql -X -v ON_ERROR_STOP=1 -d lavlah_email_concurrency_test -f /tmp/lavlah-email-schema.sql
           timeout 60 python -B -m unittest discover -s tests -p test_email_concurrency.py -v
