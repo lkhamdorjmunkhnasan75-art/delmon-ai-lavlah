@@ -299,3 +299,11 @@ jobs:
           unset token
           timeout 120 python -B -m unittest discover -s tests -p browser_pilot_chat.py -v
           timeout 120 python -B -m unittest discover -s tests -p browser_identity_chat.py -v
+
+      - name: Email notification queue and rollback
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f db/migrations/020_email_notifications.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/email_notifications.sql
+          psql -X -v ON_ERROR_STOP=1 -f db/migrations/020_email_notifications.down.sql
+          psql -X -v ON_ERROR_STOP=1 -f db/migrations/020_email_notifications.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/email_notifications.sql
