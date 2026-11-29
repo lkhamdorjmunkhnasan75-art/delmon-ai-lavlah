@@ -307,3 +307,13 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f db/migrations/020_email_notifications.down.sql
           psql -X -v ON_ERROR_STOP=1 -f db/migrations/020_email_notifications.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/email_notifications.sql
+
+      - name: Email notification real concurrent sessions (disposable CI database)
+        env:
+          LAVLAH_EMAIL_CONCURRENCY_TEST: '1'
+        run: |
+          createdb lavlah_email_concurrency_test
+          trap 'dropdb --if-exists --force lavlah_email_concurrency_test; rm -f /tmp/lavlah-email-schema.sql' EXIT
+          pg_dump --schema-only --schema=lavlah_email postgres > /tmp/lavlah-email-schema.sql
+          psql -X -v ON_ERROR_STOP=1 -d lavlah_email_concurrency_test -f /tmp/lavlah-email-schema.sql
+          timeout 60 python -B -m unittest discover -s tests -p test_email_concurrency.py -v
