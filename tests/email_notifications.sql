@@ -38,5 +38,34 @@ DO $$ BEGIN
  IF EXISTS(SELECT FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','lavlah_ingestion','lavlah_ingestion_reviewer') AND (has_schema_privilege(oid,'lavlah_email','USAGE') OR has_function_privilege(oid,'lavlah_email.claim()','EXECUTE'))) THEN RAISE EXCEPTION 'untrusted role access'; END IF;
  IF EXISTS(SELECT FROM pg_roles WHERE rolname IN ('lavlah_email_owner','lavlah_email_enqueue','lavlah_email_worker') AND (rolcanlogin OR rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'unsafe role'; END IF;
 END $$;
+SET LOCAL ROLE lavlah_email_enqueue;
+DO $$ BEGIN
+ FOR i IN 1..9 LOOP PERFORM lavlah_email.enqueue(gen_random_uuid()); END LOOP;
+ BEGIN PERFORM lavlah_email.enqueue(gen_random_uuid()); RAISE EXCEPTION 'quota bypassed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM lavlah_email.enqueue('00000000-0000-0000-0000-000000000201');
+END $$;
+RESET ROLE;
+SET LOCAL ROLE lavlah_email_worker;
+DO $$ DECLARE j uuid; t uuid; BEGIN
+ SELECT job_id,claim_token INTO STRICT j,t FROM lavlah_email.claim();
+ PERFORM lavlah_email.finish(j,t,'accepted','00000000-0000-0000-0000-000000000202');
+ SELECT job_id,claim_token INTO STRICT j,t FROM lavlah_email.claim();
+ PERFORM lavlah_email.finish(j,t,'rejected');
+ SELECT job_id,claim_token INTO STRICT j,t FROM lavlah_email.claim();
+END $$;
+RESET ROLE;
+SET LOCAL ROLE lavlah_email_owner;
+UPDATE lavlah_email.queue SET claimed_at=clock_timestamp()-interval '3 minutes' WHERE status='sending';
+RESET ROLE;
+SET LOCAL ROLE lavlah_email_worker;
+DO $$ BEGIN
+ IF lavlah_email.expire_claims()<>1 OR lavlah_email.expire_claims()<>0 THEN RAISE EXCEPTION 'expire failed'; END IF;
+END $$;
+RESET ROLE;
+SET LOCAL ROLE lavlah_email_owner;
+DO $$ BEGIN
+ IF (SELECT count(*) FROM lavlah_email.queue WHERE status='accepted')<>1 OR (SELECT count(*) FROM lavlah_email.queue WHERE status='rejected')<>1 OR (SELECT count(*) FROM lavlah_email.queue WHERE status='uncertain')<>2 OR (SELECT count(*) FROM lavlah_email.audit)<>18 THEN RAISE EXCEPTION 'terminal audit mismatch'; END IF;
+END $$;
+RESET ROLE;
 SELECT 'email_v1_queue_acl_and_audit_pass' AS result;
 ROLLBACK;
