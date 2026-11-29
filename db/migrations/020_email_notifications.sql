@@ -26,8 +26,8 @@ CREATE TABLE lavlah_email.queue (
  CHECK ((status='pending' AND claimed_at IS NULL AND claim_token IS NULL AND finished_at IS NULL AND provider_id IS NULL AND reason IS NULL)
  OR (status='sending' AND claimed_at IS NOT NULL AND claim_token IS NOT NULL AND finished_at IS NULL AND provider_id IS NULL AND reason IS NULL)
  OR (status='accepted' AND claimed_at IS NOT NULL AND claim_token IS NULL AND finished_at IS NOT NULL AND provider_id IS NOT NULL AND reason IS NULL)
- OR (status='rejected' AND claimed_at IS NOT NULL AND claim_token IS NULL AND finished_at IS NOT NULL AND provider_id IS NULL AND reason='provider_rejected')
- OR (status='uncertain' AND claimed_at IS NOT NULL AND claim_token IS NULL AND finished_at IS NOT NULL AND provider_id IS NULL AND reason IN ('provider_uncertain','claim_expired')))
+ OR (status='rejected' AND claimed_at IS NOT NULL AND claim_token IS NULL AND finished_at IS NOT NULL AND provider_id IS NULL AND reason IS NOT NULL AND reason='provider_rejected')
+ OR (status='uncertain' AND claimed_at IS NOT NULL AND claim_token IS NULL AND finished_at IS NOT NULL AND provider_id IS NULL AND reason IS NOT NULL AND reason IN ('provider_uncertain','claim_expired')))
 );
 CREATE INDEX queue_pending_idx ON lavlah_email.queue(created_at,id) WHERE status='pending';
 CREATE TABLE lavlah_email.audit (
@@ -52,6 +52,7 @@ CREATE TRIGGER audit_no_change BEFORE UPDATE OR DELETE OR TRUNCATE ON lavlah_ema
 CREATE FUNCTION lavlah_email.enqueue(p_event uuid) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE jid uuid;
 BEGIN
+ IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'enqueue requires READ COMMITTED' USING ERRCODE='42501'; END IF;
  IF p_event IS NULL THEN RAISE EXCEPTION 'event required' USING ERRCODE='22004'; END IF;
  PERFORM pg_advisory_xact_lock(718239041,1);
  SELECT q.id INTO jid FROM lavlah_email.queue q WHERE q.event_id=p_event;
