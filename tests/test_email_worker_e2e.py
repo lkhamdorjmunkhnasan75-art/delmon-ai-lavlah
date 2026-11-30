@@ -82,7 +82,11 @@ class EmailE2ETests(unittest.TestCase):
                     observed.append((job_id,state(job_id)))
                     return (outcome,provider)
                 transport.send.side_effect=send
-                self.assertEqual(worker.run_once(consume,transport),outcome)
+                with self.assertRaises(ValueError):
+                    worker.run_once(consume,transport,approved_job=uuid.uuid4())
+                self.assertEqual(state(job),("pending",None,None))
+                transport.send.assert_not_called()
+                self.assertEqual(worker.run_once(consume,transport,approved_job=job),outcome)
                 transport.send.assert_called_once_with(job)
                 self.assertEqual(observed[0][0],job)
                 self.assertEqual(observed[0][1][:2],("sending",None))
