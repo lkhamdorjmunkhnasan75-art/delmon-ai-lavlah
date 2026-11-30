@@ -1,0 +1,12 @@
+# Email Notification v1 — staging only (Production NO-GO)
+
+Baseline 7779e89f30692d7676224efcd37d32974522080a; separate branch feature/email-notification-v1. Existing reviewer roles and Minii Udam AI untouched.
+
+## Evidence
+- Existing send-email-test v4 used Resend and a dedicated test token. Owner reported HTTP 200 and Gmail delivery. This is owner-reported delivery, not independently replayed.
+- Migration 020 applied on staging ggaddhffmgwpgsskfksx (PostgreSQL 17). Rollback-only SQL security checks before and after apply passed; up/down/up verified. Queue and audit rows zero after tests. Security Advisor returned no lints.
+- New worker and producer group roles are NOLOGIN. No runtime logins, secrets, schedules or outbound notifications provisioned. No existing service integration/automatic enqueue yet. Fixed staging template, single trusted recipient, daily cap ten, unique event UUID, single-attempt claim, terminal uncertain state and provider idempotency key. Provider acceptance is not mailbox delivery. Audit is append-only for runtime roles, not tamper-proof against administrators.
+- SQL test fixtures are rolled back; real concurrent two-session and live end-to-end queue delivery checks remain required. Backup/restore coverage of lavlah_email separate schema and reconciliation procedure must be reviewed before production.
+- Legacy staging send-email-test v5 deployed with JWT still required. Old EMAIL_TEST_TOKEN is no longer read. Endpoint defaults disabled unless EMAIL_TEST_ENABLED_V2=true. New EMAIL_TEST_TOKEN_V2 and EMAIL_TEST_RECIPIENT must be set by owner through the secure dashboard. Old secret should be removed there. Do not send tokens in chat or Git. This is fail-closed cutover, not completion of secret rotation; no new token value installed by connector. Existing RESEND_API_KEY unchanged. Keep direct test disabled when queue testing begins.
+- To provision later: use isolated approved staging host and dedicated LOGIN lavlah_email_staging_worker with only worker group inheritance, TLS verify-full, securely supplied staging provider credential/recipient/password/CA; separate trusted producer role. No public endpoint. Run python -m lavlah.email_worker only after approval with LAVLAH_EMAIL_STAGING_SEND=approved, and monitor status. No automatic resend; ambiguous outcomes require human reconciliation.
+- Existing reviewer A01/A02/A05/A12 and Production NO-GO remain open. Do not merge.
