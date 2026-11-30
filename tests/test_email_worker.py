@@ -88,4 +88,69 @@ class WorkerTests(unittest.TestCase):
 
     @patch.dict(w.os.environ,{},clear=True)
     def test_main_disabled_by_default(self):
-        self.assertEqual(w.main(),1)
+        self.assertEqual(w.main([]),1)
+
+    def preflight_db(self, override=None):
+        values=[
+            (w.LOGIN,w.LOGIN,"postgres",17),
+            (True,),
+            (True,False,False,False,False,False,False,False,False,True,True,True),
+            (True,"TLSv1.3"),
+            [("statement_timeout","5000"),("lock_timeout","2000"),
+             ("idle_in_transaction_session_timeout","5000"),("transaction_timeout","15000"),
+             ("max_prepared_transactions","0")],
+        ]
+        if override is not None:
+            index,value=override
+            values[index]=value
+        cursors=[]
+        for i,value in enumerate(values):
+            cursor=Mock()
+            if i==4:
+                cursor.fetchall.return_value=value
+            else:
+                cursor.fetchone.return_value=value
+            cursors.append(cursor)
+        db=Mock()
+        db.execute.side_effect=cursors
+        return db
+
+    def test_preflight_valid_boundary(self):
+        w.verify_staging_connection(self.preflight_db())
+
+    def test_preflight_rejects_wrong_identity_and_privilege(self):
+        for override in [(0,("postgres","postgres","postgres",17)),(1,(False,)),
+                         (2,(True,True,False,False,False,False,False,False,False,True,True,True))]:
+            with self.subTest(override=override),self.assertRaises(ValueError):
+                w.verify_staging_connection(self.preflight_db(override))
+
+    def test_preflight_rejects_missing_tls_or_limits(self):
+        for override in [(3,(False,None)),(3,(True,"TLSv1.1")),(4,[])]:
+            with self.subTest(override=override),self.assertRaises(ValueError):
+                w.verify_staging_connection(self.preflight_db(override))
+
+    def test_wrong_approved_job_aborts_before_send(self):
+        claim=MagicMock()
+        claim.__enter__.return_value.execute.return_value.fetchone.return_value=(JOB,TOKEN)
+        transport=Mock()
+        with self.assertRaises(ValueError):
+            w.run_once(Mock(return_value=claim),transport,approved_job=uuid.UUID(int=999))
+        self.assertIs(claim.__exit__.call_args.args[0],ValueError)
+        transport.send.assert_not_called()
+
+    @patch.dict(w.os.environ,{"LAVLAH_EMAIL_STAGING_SEND":"approved"},clear=True)
+    @patch.object(w,"staging_connector")
+    def test_approval_without_specific_job_never_connects(self,connect):
+        self.assertEqual(w.main([]),1)
+        connect.assert_not_called()
+
+    @patch.dict(w.os.environ,{},clear=True)
+    @patch.object(w,"ResendTransport")
+    @patch.object(w,"staging_connector")
+    def test_check_uses_no_provider_key_or_queue(self,connect,transport):
+        ctx=MagicMock()
+        connect.return_value.return_value=ctx
+        self.assertEqual(w.main(["--check"]),0)
+        ctx.__enter__.return_value.rollback.assert_called_once()
+        ctx.__enter__.return_value.execute.assert_not_called()
+        transport.assert_not_called()
