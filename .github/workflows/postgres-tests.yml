@@ -366,3 +366,6 @@ jobs:
           ROLLBACK;
           SQL
           echo "Email populated queue/audit restore and terminal claim denial passed"
+
+      - name: Email rotated secret verification (offline)
+        run: node --test tests/email_secret_verify.test.mjs
